@@ -332,6 +332,18 @@ type goDeferredCall struct {
 	// dispatch argument shape (e.g. `e.ActivityName` as a selector).
 	// Nil for synthetic / non-call entries.
 	callNode *sitter.Node
+	// MCP tool-registry dispatch (issue #555). mcpKind is "" for
+	// ordinary calls, "register" for addTool / addControlTool, and
+	// "dispatch" for callTool / callToolByName. mcpKey is the tool name
+	// when it is a string literal; mcpKeyOrigin is "literal" or
+	// "computed" (mcpKeyRef then carries the argument text), and
+	// mcpHandler is the handler method name for registrations.
+	mcpKind       string
+	mcpKey        string
+	mcpKeyOrigin  string
+	mcpKeyRef     string
+	mcpHandler    string
+	mcpDispatcher string
 }
 
 // PURPOSE — captures a struct-literal field assignment to a string literal
@@ -507,6 +519,22 @@ func (e *GoExtractor) ExtractWithOptions(filePath string, src []byte, opts parse
 				returnUsage: classifyReturnUsage(expr.Node, src, goReturnUsageSpec),
 				callNode:    expr.Node,
 			}
+			// MCP tool dispatch: `callTool(t, srv, "read_file", ...)`
+			// names the tool as its third argument, `callToolByName`
+			// as its fourth. Only a literal pins the key; anything
+			// else is recorded as computed, never asserted.
+			keyPos := -1
+			switch callName {
+			case "callTool":
+				keyPos = 2
+			case "callToolByName":
+				keyPos = 3
+			}
+			if keyPos >= 0 {
+				dc.mcpKind = "dispatch"
+				dc.mcpDispatcher = callName
+				dc.mcpKey, dc.mcpKeyOrigin, dc.mcpKeyRef = goMCPToolDispatchKey(expr.Node, keyPos, src)
+			}
 			if svc, argNode, ok := grpcRegisterArgNode(expr.Node, callName); ok {
 				dc.grpcRegService, dc.grpcRegArgNode = svc, argNode
 			}
@@ -557,6 +585,14 @@ func (e *GoExtractor) ExtractWithOptions(filePath string, src []byte, opts parse
 			dc.callNode = expr.Node
 			if svc, argNode, ok := grpcRegisterArgNode(expr.Node, method); ok {
 				dc.grpcRegService, dc.grpcRegArgNode = svc, argNode
+			}
+			// MCP tool registration: `s.addTool(mcp.NewTool("read_file",
+			// ...), s.handleReadFile)` (and addControlTool). The key
+			// and handler are read from the call's arguments here, at
+			// capture time, and stamped onto the edge below.
+			if method == "addTool" || method == "addControlTool" {
+				dc.mcpKind = "register"
+				dc.mcpKey, dc.mcpHandler, dc.mcpKeyOrigin, dc.mcpKeyRef = goMCPToolRegistration(expr.Node, src)
 			}
 			// Temporal workflow → activity dispatch:
 			// `workflow.ExecuteActivity(ctx, X, ...)` etc. Canonicalise an
@@ -1088,6 +1124,7 @@ func (e *GoExtractor) ExtractWithOptions(filePath string, src []byte, opts parse
 			stampGoGenericInstantiation(edge, c)
 			applyGoGRPCRegisterMeta(edge, c, src, tenv)
 			applyGoTemporalRegisterMeta(edge, c)
+			applyGoMCPToolMeta(edge, c)
 			applyGoTemporalHandlerMeta(edge, c)
 			applyGoTemporalSignalQueryMeta(edge, c)
 			applyGoTemporalStartMeta(edge, c)
@@ -1109,6 +1146,7 @@ func (e *GoExtractor) ExtractWithOptions(filePath string, src []byte, opts parse
 			stampGoGenericInstantiation(edge, c)
 			applyGoGRPCRegisterMeta(edge, c, src, tenv)
 			applyGoTemporalRegisterMeta(edge, c)
+			applyGoMCPToolMeta(edge, c)
 			applyGoTemporalHandlerMeta(edge, c)
 			applyGoTemporalSignalQueryMeta(edge, c)
 			applyGoTemporalStartMeta(edge, c)
@@ -1154,6 +1192,7 @@ func (e *GoExtractor) ExtractWithOptions(filePath string, src []byte, opts parse
 		stampGoGenericInstantiation(edge, c)
 		applyGoGRPCRegisterMeta(edge, c, src, tenv)
 		applyGoTemporalRegisterMeta(edge, c)
+		applyGoMCPToolMeta(edge, c)
 		applyGoTemporalSignalQueryMeta(edge, c)
 		applyGoTemporalStartMeta(edge, c)
 		stampReturnUsage(edge, c.returnUsage)

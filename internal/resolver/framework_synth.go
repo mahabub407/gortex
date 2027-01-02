@@ -109,6 +109,7 @@ const (
 	SynthObjectRegistry      = "object-registry"
 	SynthRTKQuery            = "rtk-query"
 	SynthVuexDispatch        = "vuex-dispatch"
+	SynthMCPToolDispatch     = "mcp-tool-dispatch"
 	SynthCelery              = "celery-dispatch"
 	SynthSpringEvent         = "spring-event"
 	SynthMediatR             = "mediatr-dispatch"
@@ -371,6 +372,7 @@ var frameworkSynthLanguageFamilies = map[string][]string{
 	SynthUIKitResolve:        {"apple"},
 	SynthVaporResolve:        {"apple"},
 	SynthGoFrameRoute:        {"go"},
+	SynthMCPToolDispatch:     {"go"},
 	SynthSvelteKitLoad:       {"web"},
 	SynthRustScope:           {"rust"},
 	SynthPascalFormName:      {"pascal"},
@@ -882,17 +884,20 @@ var frameworkSynthFamilyConjunctions = map[string][][]string{
 // hooks and the hook-name branch is inert too. Pinned by
 // TestRTKQueryExtractorMintsHookWithViaPlaceholder.
 var frameworkSynthEdgePreflights = map[string]func(frameworkEdgeCensus) bool{
-	SynthSQLCallsite:     func(c frameworkEdgeCensus) bool { return c.via[sqlCallsiteVia] },
-	SynthObjectRegistry:  func(c frameworkEdgeCensus) bool { return c.objectRegistryValue },
-	SynthNgRxEffect:      func(c frameworkEdgeCensus) bool { return c.via[ngrxEffectVia] },
-	SynthExpressResolve:  func(c frameworkEdgeCensus) bool { return c.expressHandlerRef },
-	SynthReduxThunk:      func(c frameworkEdgeCensus) bool { return c.via[reduxThunkVia] },
-	SynthLaravelEvent:    func(c frameworkEdgeCensus) bool { return c.via[laravelEventVia] },
-	SynthVuexDispatch:    func(c frameworkEdgeCensus) bool { return c.via[vuexDispatchVia] },
-	SynthRTKQuery:        func(c frameworkEdgeCensus) bool { return c.via[rtkQueryVia] },
-	SynthCelery:          func(c frameworkEdgeCensus) bool { return c.via[celeryVia] },
-	SynthSpringEvent:     func(c frameworkEdgeCensus) bool { return c.via[springEventVia] },
-	SynthMediatR:         func(c frameworkEdgeCensus) bool { return c.via[mediatrVia] },
+	SynthSQLCallsite:    func(c frameworkEdgeCensus) bool { return c.via[sqlCallsiteVia] },
+	SynthObjectRegistry: func(c frameworkEdgeCensus) bool { return c.objectRegistryValue },
+	SynthNgRxEffect:     func(c frameworkEdgeCensus) bool { return c.via[ngrxEffectVia] },
+	SynthExpressResolve: func(c frameworkEdgeCensus) bool { return c.expressHandlerRef },
+	SynthReduxThunk:     func(c frameworkEdgeCensus) bool { return c.via[reduxThunkVia] },
+	SynthLaravelEvent:   func(c frameworkEdgeCensus) bool { return c.via[laravelEventVia] },
+	SynthVuexDispatch:   func(c frameworkEdgeCensus) bool { return c.via[vuexDispatchVia] },
+	SynthRTKQuery:       func(c frameworkEdgeCensus) bool { return c.via[rtkQueryVia] },
+	SynthCelery:         func(c frameworkEdgeCensus) bool { return c.via[celeryVia] },
+	SynthSpringEvent:    func(c frameworkEdgeCensus) bool { return c.via[springEventVia] },
+	SynthMediatR:        func(c frameworkEdgeCensus) bool { return c.via[mediatrVia] },
+	SynthMCPToolDispatch: func(c frameworkEdgeCensus) bool {
+		return c.via[mcpToolRegisterVia] || c.via[mcpToolDispatchVia]
+	},
 	SynthReactSetState:   func(c frameworkEdgeCensus) bool { return c.setStateTarget },
 	SynthFlutterSetState: func(c frameworkEdgeCensus) bool { return c.setStateTarget },
 	SynthRailsResolve:    func(c frameworkEdgeCensus) bool { return c.recvConst },
@@ -1167,6 +1172,13 @@ func defaultFrameworkSynthesizers() []FrameworkSynthesizer {
 		// Vuex string-keyed dispatch/commit → action/mutation, with
 		// module-namespace disambiguation.
 		synthFunc{name: SynthVuexDispatch, fn: ResolveVuexDispatchCalls},
+		// MCP tool-registry dispatch: `callTool(t, srv, "read_file",
+		// ...)` in a test → the handler registered for "read_file"
+		// by `s.addTool(mcp.NewTool("read_file", ...), s.handleX)`.
+		// The test pass that runs after the synthesizers turns the
+		// emitted call edge into an EdgeTests edge, so change.tests
+		// returns the dispatching test as a covering test.
+		synthFunc{name: SynthMCPToolDispatch, fn: ResolveMCPToolDispatchCalls},
 		// Celery task dispatch: `task.delay()` / `send_task("name")` →
 		// the decorator-gated task function. Typed tier.
 		synthFunc{name: SynthCelery, fn: ResolveCeleryCalls},

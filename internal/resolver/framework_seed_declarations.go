@@ -226,6 +226,19 @@ var frameworkSynthSeedDeclarations = map[string]frameworkSeedDeclaration{
 		nameKeys:  []string{"mediatr_request_type"},
 		nameEdge:  func(e *graph.Edge) bool { return frameworkEdgeVia(e) == mediatrVia },
 	},
+	// Joins a changed MCP tool registration's handler name to its
+	// definition, and a changed dispatch site's key to the registration
+	// that names the same key. The registration carries the handler
+	// name; the dispatch site carries only the key.
+	SynthMCPToolDispatch: {
+		incoming:  []graph.EdgeKind{graph.EdgeCalls},
+		nameKinds: []graph.EdgeKind{graph.EdgeCalls},
+		nameKeys:  []string{"mcp_registration_key", "mcp_handler"},
+		nameEdge: func(e *graph.Edge) bool {
+			via := frameworkEdgeVia(e)
+			return via == mcpToolRegisterVia || via == mcpToolDispatchVia
+		},
+	},
 }
 
 // frameworkSeedLegacyPasses are the generic synthesizers whose needs are not
@@ -756,6 +769,7 @@ var frameworkCandidateGatedPasses = map[string]bool{
 	SynthGRPCStub:        true,
 	SynthTemporalStub:    true,
 	SynthGodotConnection: true,
+	SynthMCPToolDispatch: true,
 }
 
 // passCandidate reports whether a candidate-gated pass has a row to
