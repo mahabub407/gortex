@@ -37,7 +37,13 @@ func (s *Server) detectIndexDiff(ctx context.Context, budget *detectBudget, targ
 	diskCtx, cancel := detectPhaseContext(ctx, budget.gitSoft, detectGitCap, detectGitShare)
 	defer cancel()
 	started := time.Now()
-	found, err := idx.DiskChanges(diskCtx)
+	var found []indexer.DiskChange
+	var err error
+	if target.file != "" {
+		found, err = idx.DiskChangeOf(diskCtx, target.file)
+	} else {
+		found, err = idx.DiskChanges(diskCtx)
+	}
 	budget.record(detectPhaseGitDiff, started)
 	switch {
 	case errors.Is(err, indexer.ErrNoFileRecords):
@@ -50,9 +56,6 @@ func (s *Server) detectIndexDiff(ctx context.Context, budget *detectBudget, targ
 	}
 	var changes []analysis.FileChange
 	for _, change := range found {
-		if target.file != "" && change.Path != target.file {
-			continue
-		}
 		file := analysis.FileChange{Path: change.Path, Kind: analysis.FileModified}
 		switch change.Kind {
 		case indexer.DiskFileAdded:

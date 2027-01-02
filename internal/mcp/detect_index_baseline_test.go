@@ -3,10 +3,13 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
@@ -44,13 +47,18 @@ func (d indexDetection) symbols() []string {
 
 func detectOnFolder(t *testing.T, srv *Server, args map[string]any) indexDetection {
 	t.Helper()
+	return detectOnFolderWithin(t, t.Context(), srv, args)
+}
+
+func detectOnFolderWithin(t *testing.T, ctx context.Context, srv *Server, args map[string]any) indexDetection {
+	t.Helper()
 	var req mcp.CallToolRequest
 	req.Params.Name = "detect_changes"
 	req.Params.Arguments = map[string]any{"format": "json"}
 	for key, value := range args {
 		req.Params.Arguments.(map[string]any)[key] = value
 	}
-	result, err := srv.handleDetectChanges(t.Context(), req)
+	result, err := srv.handleDetectChanges(ctx, req)
 	require.NoError(t, err)
 	body, ok := singleTextContent(result)
 	require.True(t, ok, "%+v", result.Content)
@@ -97,7 +105,10 @@ func TestDetectChangesOnAPlainFolderComparesWithTheIndex(t *testing.T) {
 	require.Equal(t, []string{"extra.go"}, one.ChangedFiles)
 
 	// Git alone knows a staging area or a base commit.
-	for _, args := range []map[string]any{{"scope": "staged"}, {"scope": "compare"}, {"base_ref": "main"}} {
+	for _, args := range []map[string]any{
+		{"scope": "staged"}, {"scope": "compare"}, {"base_ref": "main"},
+		{"scope": "staged", "path": "main.go"}, {"scope": "compare", "path": "main.go"},
+	} {
 		require.Equal(t, string(ErrCodeNotGitRepository), detectOnFolder(t, srv, args).ErrorCode, "%v", args)
 	}
 
@@ -113,4 +124,41 @@ func TestDetectChangesOnAPlainFolderComparesWithTheIndex(t *testing.T) {
 	require.Equal(t, []string{"main.go"}, deleted.ChangedFiles)
 	require.Equal(t, "deleted", deleted.FileChanges[0].Kind)
 	require.Contains(t, deleted.symbols(), "main.go::helper")
+}
+
+// Text of the same length under the old modification time is still a change,
+// for the folder and for the file alone.
+func TestDetectChangesAgainstTheIndexSeesAnEditThatKeepsTheTime(t *testing.T) {
+	srv, root := setupTestServer(t)
+	path := filepath.Join(root, "main.go")
+	text, err := os.ReadFile(path)
+	require.NoError(t, err)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	edited := strings.Replace(string(text), "helper()", "helpme()", 1)
+	require.NotEqual(t, string(text), edited)
+	require.NoError(t, os.WriteFile(path, []byte(edited), 0o644))
+	require.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+
+	for _, args := range []map[string]any{nil, {"path": "main.go"}} {
+		got := detectOnFolder(t, srv, args)
+		require.Equal(t, []string{"main.go"}, got.ChangedFiles, "%v", args)
+		require.Equal(t, "index", got.Baseline)
+		require.Contains(t, got.symbols(), "main.go::main")
+	}
+}
+
+// An answer that ran out of time still says what it was compared with.
+func TestDetectChangesAgainstTheIndexNamesTheBaselineWhenCutShort(t *testing.T) {
+	srv, root := setupTestServer(t)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644))
+	stubDetectImpact(t, blockedImpact(nil))
+
+	for _, args := range []map[string]any{nil, {"path": "main.go"}} {
+		got := detectOnFolderWithin(t, softDeadlineContext(t, 400*time.Millisecond), srv, args)
+		require.False(t, got.Complete, "%v", args)
+		require.Equal(t, "index", got.Baseline)
+		require.NotEmpty(t, got.Note)
+		require.Equal(t, []string{"main.go"}, got.ChangedFiles)
+	}
 }
