@@ -514,7 +514,9 @@ Codex keeps its config and sessions in `~/.codex`, or in the folder that
 `CODEX_HOME` names. `gortex doctor` reads every one it finds: `~/.codex`, the
 active `CODEX_HOME`, and each other `~/.codex*` folder with a Gortex MCP entry
 or hook. It counts their sessions together, a session that several of them hold
-once, and checks each config. `gortex install` writes only to `~/.codex`.
+once, and checks each config. With `--redact`, a `CODEX_HOME` outside your home
+and the repo is shown as `<codex-home>`. `gortex install` writes only to
+`~/.codex`.
 
 `gortex doctor` also checks the `[mcp_servers.gortex]` entry itself, as
 `mcp_stanza` in the agent's `install` object of `--json`: `current` (installing

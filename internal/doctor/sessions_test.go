@@ -466,3 +466,32 @@ func TestScanCodexSessionsCountsACopiedSessionOnce(t *testing.T) {
 		}
 	})
 }
+
+// A link in a profile that leads to a transcript elsewhere is not a session of
+// that profile, and it must not take the place of a real one.
+func TestScanCodexSessionsSkipsLinks(t *testing.T) {
+	home, other, now := t.TempDir(), t.TempDir(), time.Now()
+	const day = "2026/07/20"
+	rollout(t, home, day, "rollout-a.jsonl", []map[string]any{call("mcp__gortex__", "explore", "{}")}, now.Add(-time.Hour))
+	elsewhere := t.TempDir()
+	rollout(t, elsewhere, day, "rollout-b.jsonl", []map[string]any{call("", "exec_command", `{"cmd":"rg foo"}`)}, now)
+
+	dir := filepath.Join(other, "sessions", filepath.FromSlash(day))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A link's size is the length of its target, so this one is made larger
+	// than the real rollout of the same name.
+	sep := string(filepath.Separator)
+	target := filepath.Join(elsewhere, "sessions") + strings.Repeat(sep+".", 200) + sep + filepath.Join(filepath.FromSlash(day), "rollout-b.jsonl")
+	for _, name := range []string{"rollout-a.jsonl", "rollout-b.jsonl"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Skipf("no symlinks here: %v", err)
+		}
+	}
+
+	got := ScanCodexSessions(home, now.Add(-24*time.Hour), 10, other)
+	if got.FilesFound != 1 || got.GortexCalls != 1 || got.ShellCalls != 0 {
+		t.Errorf("got %+v, want only the real rollout", got)
+	}
+}

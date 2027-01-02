@@ -63,8 +63,10 @@ func newDoctorLabelRedactor() func(string) string {
 
 // newDoctorPathRedactor rewrites paths under the repo root to <repo>/… and
 // paths under the home directory to ~/…. Repo first: the repo usually lives
-// under home, and its name is the more sensitive of the two.
-func newDoctorPathRedactor(home, root string) func(string) string {
+// under home, and its name is the more sensitive of the two. A Codex folder
+// can be outside both, because CODEX_HOME may name any path, so each one given
+// becomes <codex-home>/….
+func newDoctorPathRedactor(home, root string, codexHomes ...string) func(string) string {
 	return func(p string) string {
 		if strings.TrimSpace(p) == "" {
 			return p
@@ -76,7 +78,12 @@ func newDoctorPathRedactor(home, root string) func(string) string {
 		if rel, ok := relativeTo(home, clean); ok {
 			return filepath.Join("~", rel)
 		}
-		// Outside both roots: no name of ours to leak, so leave it readable.
+		for _, codexHome := range codexHomes {
+			if rel, ok := relativeTo(codexHome, clean); ok {
+				return filepath.Join("<codex-home>", rel)
+			}
+		}
+		// Outside all of them: no name of ours to leak, so leave it readable.
 		return clean
 	}
 }

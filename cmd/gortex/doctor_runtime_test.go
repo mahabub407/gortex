@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -988,5 +989,64 @@ func TestDoctorReadsEveryCodexHome(t *testing.T) {
 	}
 	if strings.Contains(string(blob), filepath.ToSlash(home)) {
 		t.Errorf("a redacted report still names the home folder:\n%s", blob)
+	}
+}
+
+// CODEX_HOME can name a folder outside the user's home and the repo, whose path
+// can say as much about the user as either. A redacted report keeps which file
+// is meant and not where it is.
+func TestDoctorRedactsACodexHomeOutsideHome(t *testing.T) {
+	home, external := t.TempDir(), filepath.Join(t.TempDir(), "acme-private")
+	testenv.SandboxAt(t, home)
+	t.Chdir(t.TempDir())
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := filepath.ToSlash(filepath.Join(home, "removed", "gortex"))
+	write(filepath.Join(home, ".codex", "config.toml"), "")
+	t.Setenv("CODEX_HOME", external)
+
+	origJSON, origRedact, origPath, origLabel, origRoot := doctorJSON, doctorRedact, doctorPath, doctorLabel, doctorRoot
+	t.Cleanup(func() {
+		doctorJSON, doctorRedact, doctorPath, doctorLabel, doctorRoot = origJSON, origRedact, origPath, origLabel, origRoot
+	})
+	doctorRedact = true
+	report := func(asJSON bool) string {
+		t.Helper()
+		doctorJSON = asJSON
+		var buf bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&buf)
+		if err := runDoctor(cmd, nil); err != nil && !errors.Is(err, errDoctorBlocker) {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+
+	for _, config := range []string{
+		"", // no gortex entry
+		"[features]\nhooks = false\n[mcp_servers.gortex]\ncommand = \"" + gone + "\"\nargs = [\"mcp\"]\n",
+	} {
+		write(filepath.Join(external, "config.toml"), config)
+		for _, asJSON := range []bool{true, false} {
+			out := report(asJSON)
+			if strings.Contains(out, "acme-private") {
+				t.Errorf("json=%v: the report names the external folder:\n%s", asJSON, out)
+			}
+			if asJSON { // the encoder escapes < and >
+				out = strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\\`, `\`).Replace(out)
+			}
+			for _, file := range []string{"config.toml", "sessions"} {
+				if want := filepath.Join("<codex-home>", file); !strings.Contains(out, want) {
+					t.Errorf("json=%v: the report doesn't show %s:\n%s", asJSON, want, out)
+				}
+			}
+		}
 	}
 }

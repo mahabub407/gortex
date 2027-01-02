@@ -150,7 +150,9 @@ func ScanCodexSessions(codexHome string, since time.Time, limit int, otherHomes 
 			if err != nil {
 				return nil // unreadable subtree: skip, don't abort
 			}
-			if d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
+			// Only regular files: a link would count another file as a second
+			// session, and opening a named pipe would wait forever.
+			if !d.Type().IsRegular() || !strings.HasSuffix(path, ".jsonl") {
 				return nil
 			}
 			info, statErr := d.Info()

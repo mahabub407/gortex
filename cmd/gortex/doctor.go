@@ -172,7 +172,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		// Install the rewriter before anything renders, so every section —
 		// static, runtime, and the paths quoted inside findings — agrees on
 		// what a given repo is called.
-		doctorPath = newDoctorPathRedactor(home, root)
+		doctorPath = newDoctorPathRedactor(home, root, doctor.CodexHome())
 		// Family remotes and repo prefixes are identity too, and they are not
 		// paths, so the path rewriter never touched them.
 		doctorLabel = newDoctorLabelRedactor()
