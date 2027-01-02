@@ -8,7 +8,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -67,34 +66,6 @@ func BuildTogether(a, b Source) bool {
 		}
 	}
 	return false
-}
-
-// BuiltHere reports whether the build for this system includes both files:
-// plain with no tags but those of GOFLAGS, tagged with some set of the tags that
-// the files name. A plain build counts as tagged, too. With more tags than
-// maxCustomTags, tagged can be true for files whose tags contradict each other.
-func BuiltHere(a, b Source) (plain, tagged bool) {
-	ctx := build.Default
-	ctx.BuildTags = slices.Concat(ctx.BuildTags, goflagsTags(os.Getenv("GOFLAGS")))
-	if includes(ctx, a) && includes(ctx, b) {
-		return true, true
-	}
-	custom, _, _ := mentionedTags(a, b)
-	if len(custom) > maxCustomTags {
-		a, b, custom = withoutTags(a, custom), withoutTags(b, custom), nil
-	}
-	for set := range 1 << len(custom) {
-		ctx.BuildTags = nil
-		for i, tag := range custom {
-			if set&(1<<i) != 0 {
-				ctx.BuildTags = append(ctx.BuildTags, tag)
-			}
-		}
-		if includes(ctx, a) && includes(ctx, b) {
-			return false, true
-		}
-	}
-	return false, false
 }
 
 // NameLimitsBuild reports whether the name of a Go file is a build constraint,

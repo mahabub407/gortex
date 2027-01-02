@@ -3,6 +3,8 @@
 package indexer
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -491,5 +493,15 @@ func TestDirtyManifestPolicyDigestTracksPolicyIdentity(t *testing.T) {
 		if b.dirtyManifestPolicyDigest(changed) == digest {
 			t.Errorf("%s did not move the policy digest", name)
 		}
+	}
+	// A setting that `go env -w` saves decides which Go files are built.
+	saved := filepath.Join(t.TempDir(), "env")
+	if err := os.WriteFile(saved, []byte("GOFLAGS=-tags=policy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOENV", saved)
+	t.Setenv("GOFLAGS", "")
+	if b.dirtyManifestPolicyDigest(base) == digest {
+		t.Error("the go/env file did not move the policy digest")
 	}
 }

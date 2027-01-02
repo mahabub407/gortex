@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -14,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/zzet/gortex/internal/gitstate"
+	"github.com/zzet/gortex/internal/goarity"
 	"github.com/zzet/gortex/internal/graph/store_sqlite"
 	"github.com/zzet/gortex/internal/indexer/source"
 )
@@ -515,7 +515,10 @@ func (b *SparseGenerationBuilder) dirtyManifestPolicyDigest(identity GenerationI
 	add("dependencies", identity.DependencyRevision)
 	add("head_tree", identity.TreeOID)
 	add("go", runtime.Version()+"/"+runtime.GOOS+"/"+runtime.GOARCH)
-	add("goflags", os.Getenv("GOFLAGS"))
+	goEnv := goarity.ReadGoEnv()
+	for _, key := range []string{"GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED"} {
+		add(key, goEnv.Get(key))
+	}
 	embedder := "none"
 	if b != nil && b.Embedder != nil {
 		embedder = fmt.Sprintf("%T/%d", b.Embedder, b.Embedder.Dimensions())

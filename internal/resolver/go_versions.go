@@ -34,6 +34,8 @@ func (b goBuild) source() goarity.Source {
 type goBuilds struct {
 	names sync.Map // base name -> whether it is a constraint
 	pairs sync.Map // [2]goBuild -> goBuildPair
+	once  sync.Once
+	host  goarity.Host // the build for this system, set by once
 }
 
 type goBuildPair struct {
@@ -67,7 +69,8 @@ func (b *goBuilds) pair(caller, target goBuild) goBuildPair {
 	}
 	from, to := caller.source(), target.source()
 	var pair goBuildPair
-	pair.here, pair.hereTagged = goarity.BuiltHere(from, to)
+	b.once.Do(func() { b.host = goarity.NewHost() })
+	pair.here, pair.hereTagged = b.host.Builds(from, to)
 	// A file that no known build includes says nothing about its calls.
 	pair.together = caller == target || pair.hereTagged || goarity.BuildTogether(from, to) ||
 		!goarity.BuildTogether(from, from) || !goarity.BuildTogether(to, to)

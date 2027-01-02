@@ -108,6 +108,25 @@ func TestGoCallsAndArgumentsReachTheVersionOfTheirBuild(t *testing.T) {
 	}
 }
 
+// The tags that go env -w saved count for the build here, as they do for the go
+// command: the call and its argument go to the file it builds.
+func TestGoVersionsFollowTheGoEnvFile(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "env")
+	require.NoError(t, os.WriteFile(saved, []byte("GOFLAGS=-tags=special\n"), 0o600))
+	t.Setenv("GOFLAGS", "")
+	for name, tc := range map[string]struct{ goenv, file, param string }{
+		"saved": {goenv: saved, file: "app/tagged_a.go", param: "a"},
+		"off":   {goenv: "off", file: "app/tagged_b.go", param: "b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GOENV", tc.goenv)
+			links := newStartWorkspace(t, goVersionFiles()).links()
+			require.Contains(t, links, "app/use.go::process.Use -calls-> "+tc.file+"::tagged @app/use.go:7")
+			require.Contains(t, links, "app/use.go::process.pid -arg_of-> "+tc.file+"::tagged#param:"+tc.param+" @app/use.go:7")
+		})
+	}
+}
+
 func goVersionLinks(here string) []string {
 	var want []string
 	link := func(from, source, to, param, at string) {
